@@ -3,14 +3,31 @@ package com.example.myelin
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import com.example.myelin.ui.theme.MyelinTheme
 
 class MainActivity : ComponentActivity() {
@@ -19,8 +36,159 @@ class MainActivity : ComponentActivity() {
         //enableEdgeToEdge()
         setContent {
             MyelinTheme {
-                
+                MainFunction()
+            }
+        }
+    }
+}
 
+//each of the screens routes
+sealed class Screen(val route: String) {
+    object Home : Screen("home")
+    object Plans : Screen("study_plans")
+    object Timer : Screen("timer")
+    object Progress : Screen("progress")
+    object PlanDetails : Screen("plan_details")
+    object CreatePlan : Screen("create_plan")
+}
+
+//for each button in the bottom bar
+data class NavItem(
+    val label: String,
+    val icon: ImageVector,
+    val screen: Screen
+)
+
+//topbar is an experimental api so kotlin needs this
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainFunction() {
+    //moves between screens
+    val navController = rememberNavController()
+    //shared between screens
+    val myelinViewModel: MyelinViewModel = viewModel()
+
+    //gets your current plan from firebase when the app opens
+    LaunchedEffect(Unit) {
+        myelinViewModel.loadActivePlan()
+    }
+
+    val navItemList = listOf(
+        NavItem(label = "Home", icon = Icons.Default.Home, screen = Screen.Home),
+        NavItem(label = "Plans", icon = Icons.Default.List, screen = Screen.Plans),
+        NavItem(label = "Study", icon = Icons.Default.PlayArrow, screen = Screen.Timer),
+        NavItem(label = "Progress", icon = Icons.Default.DateRange, screen = Screen.Progress)
+    )
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(text = "Myelin")
+                        //shows your current plan on every screen
+                        if (myelinViewModel.activePlanTitle != "") {
+                            Text(
+                                text = "Current plan: ${myelinViewModel.activePlanTitle}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            BottomAppBar {
+                NavigationBar {
+                    navItemList.forEachIndexed { index, item ->
+                        NavigationBarItem(
+                            selected = myelinViewModel.selectedIndex == index,
+                            onClick = {
+                                myelinViewModel.selectTab(index)
+                                //dont reload the screen we are on
+                                if (navController.currentDestination?.route != item.screen.route) {
+                                    navController.navigate(item.screen.route) {
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            },
+                            icon = { Icon(imageVector = item.icon, contentDescription = item.label) },
+                            label = { Text(text = item.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        //swaps the screen depending on the route
+        NavHost(
+            navController = navController,
+            startDestination = Screen.Home.route,
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable(Screen.Home.route) {
+                HomeScreen(
+                    viewModel = myelinViewModel,
+                    onStartStudyClick = {
+                        myelinViewModel.selectTab(2)
+                        navController.navigate(Screen.Timer.route)
+                    },
+                    onPlanClick = { plan ->
+                        myelinViewModel.selectPlan(plan.id)
+                        navController.navigate(Screen.PlanDetails.route)
+                    }
+                )
+            }
+            composable(Screen.Plans.route) {
+                PlansListingScreen(
+                    viewModel = myelinViewModel,
+                    onPlanClick = { plan ->
+                        myelinViewModel.selectPlan(plan.id)
+                        navController.navigate(Screen.PlanDetails.route)
+                    },
+                    onCreatePlanClick = {
+                        navController.navigate(Screen.CreatePlan.route)
+                    }
+                )
+            }
+            composable(Screen.CreatePlan.route) {
+                CreatePlanScreen(
+                    viewModel = myelinViewModel,
+                    onDone = {
+                        myelinViewModel.selectTab(1)
+                        navController.navigate(Screen.Plans.route)
+                    }
+                )
+            }
+            composable(Screen.PlanDetails.route) {
+                PlanDetailsScreen(
+                    plan = myelinViewModel.getSelectedPlan(),
+                    isActive = myelinViewModel.activePlanId == myelinViewModel.selectedPlanId,
+                    onStartPlanClick = {
+                        myelinViewModel.startPlan(myelinViewModel.selectedPlanId)
+                        myelinViewModel.selectTab(2)
+                        navController.navigate(Screen.Timer.route)
+                    },
+                    onBackClick = {
+                        myelinViewModel.selectTab(1)
+                        navController.navigate(Screen.Plans.route)
+                    },
+                    onDeleteClick = {
+                        //go back to the plans list first then delete the plan
+                        val planId = myelinViewModel.selectedPlanId
+                        myelinViewModel.selectTab(1)
+                        navController.navigate(Screen.Plans.route)
+                        myelinViewModel.deletePlan(planId)
+                    }
+                )
+            }
+            composable(Screen.Timer.route) {
+                TimerScreen(viewModel = myelinViewModel)
+            }
+            composable(Screen.Progress.route) {
+                ProgressScreen(viewModel = myelinViewModel)
             }
         }
     }
