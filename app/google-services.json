@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1085820210959",
+    "project_id": "myelin-2739f",
+    "storage_bucket": "myelin-2739f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1085820210959:android:5a55226de97530f3e8387a",
+        "android_client_info": {
+          "package_name": "com.example.myelin"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBarIM3Qr61RkoWSDeYHPU--8vdPXtWYOI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -3,6 +3,7 @@ package com.example.myelin
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -13,12 +14,14 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -46,6 +49,7 @@ sealed class Screen(val route: String) {
     object Timer : Screen("timer")
     object Progress : Screen("progress")
     object PlanDetails : Screen("plan_details")
+    object CreatePlan : Screen("create_plan")
 }
 
 //for each button in the bottom bar
@@ -64,6 +68,11 @@ fun MainFunction() {
     //shared between screens
     val myelinViewModel: MyelinViewModel = viewModel()
 
+    //gets your current plan from firebase when the app opens
+    LaunchedEffect(Unit) {
+        myelinViewModel.loadActivePlan()
+    }
+
     val navItemList = listOf(
         NavItem(label = "Home", icon = Icons.Default.Home, screen = Screen.Home),
         NavItem(label = "Plans", icon = Icons.Default.List, screen = Screen.Plans),
@@ -75,7 +84,18 @@ fun MainFunction() {
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(text = "Myelin") }
+                title = {
+                    Column {
+                        Text(text = "Myelin")
+                        //shows your current plan on every screen
+                        if (myelinViewModel.activePlanTitle != "") {
+                            Text(
+                                text = "Current plan: ${myelinViewModel.activePlanTitle}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
             )
         },
         bottomBar = {
@@ -122,10 +142,25 @@ fun MainFunction() {
                 )
             }
             composable(Screen.Plans.route) {
-                PlansListingScreen(onPlanClick = { plan ->
-                    myelinViewModel.selectPlan(plan.id)
-                    navController.navigate(Screen.PlanDetails.route)
-                })
+                PlansListingScreen(
+                    viewModel = myelinViewModel,
+                    onPlanClick = { plan ->
+                        myelinViewModel.selectPlan(plan.id)
+                        navController.navigate(Screen.PlanDetails.route)
+                    },
+                    onCreatePlanClick = {
+                        navController.navigate(Screen.CreatePlan.route)
+                    }
+                )
+            }
+            composable(Screen.CreatePlan.route) {
+                CreatePlanScreen(
+                    viewModel = myelinViewModel,
+                    onDone = {
+                        myelinViewModel.selectTab(1)
+                        navController.navigate(Screen.Plans.route)
+                    }
+                )
             }
             composable(Screen.PlanDetails.route) {
                 PlanDetailsScreen(
@@ -139,6 +174,13 @@ fun MainFunction() {
                     onBackClick = {
                         myelinViewModel.selectTab(1)
                         navController.navigate(Screen.Plans.route)
+                    },
+                    onDeleteClick = {
+                        //go back to the plans list first then delete the plan
+                        val planId = myelinViewModel.selectedPlanId
+                        myelinViewModel.selectTab(1)
+                        navController.navigate(Screen.Plans.route)
+                        myelinViewModel.deletePlan(planId)
                     }
                 )
             }

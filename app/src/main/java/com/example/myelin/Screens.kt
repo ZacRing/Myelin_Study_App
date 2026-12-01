@@ -18,11 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -42,6 +44,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.MediaPlayer
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 
 //card for each plan tap it to see the details
 @Composable
@@ -75,6 +86,26 @@ fun InfoCard(icon: ImageVector, title: String, text: String) {
     }
 }
 
+//card for a saved session with a delete button
+@Composable
+fun SessionCard(session: StudySession, onDeleteClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(text = if (session.subject == "") "No subject" else session.subject, style = MaterialTheme.typography.titleLarge)
+                Text(text = "Time: ${formatTime(session.durationSeconds)}")
+            }
+            IconButton(onClick = onDeleteClick) {
+                Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete session")
+            }
+        }
+    }
+}
+
 //home page with total time studied and a featured plan
 @Composable
 fun HomeScreen(viewModel: MyelinViewModel, onStartStudyClick: () -> Unit, onPlanClick: (StudyPlan) -> Unit) {
@@ -103,12 +134,102 @@ fun HomeScreen(viewModel: MyelinViewModel, onStartStudyClick: () -> Unit, onPlan
     }
 }
 
-//scrolling list with a card for each plan
+//scrolling list with your plans first then the recommended ones
 @Composable
-fun PlansListingScreen(onPlanClick: (StudyPlan) -> Unit) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        items(planList) { plan ->
-            PlanCard(plan = plan, onClick = { onPlanClick(plan) })
+fun PlansListingScreen(viewModel: MyelinViewModel, onPlanClick: (StudyPlan) -> Unit, onCreatePlanClick: () -> Unit) {
+    val customPlans by viewModel.customPlans.collectAsState()
+
+    //loads your plans from firebase when the screen opens
+    LaunchedEffect(Unit) {
+        viewModel.loadPlans()
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Button(onClick = onCreatePlanClick, modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+            Text(text = "Create Your Own Plan")
+        }
+        LazyColumn {
+            items(customPlans + planList) { plan ->
+                PlanCard(plan = plan, onClick = { onPlanClick(plan) })
+            }
+        }
+    }
+}
+
+//form to make your own plan
+@Composable
+fun CreatePlanScreen(viewModel: MyelinViewModel, onDone: () -> Unit) {
+    var title by rememberSaveable { mutableStateOf("") }
+    var hours by rememberSaveable { mutableStateOf("") }
+    var minutes by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var schedule by rememberSaveable { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf("") }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text(text = "Create a Plan", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Spacer(modifier = Modifier.height(12.dp))
+        TextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text(text = "Plan name") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        TextField(
+            value = hours,
+            onValueChange = { hours = it },
+            label = { Text(text = "Hours per week") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        TextField(
+            value = minutes,
+            onValueChange = { minutes = it },
+            label = { Text(text = "Minutes per session") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        TextField(
+            value = description,
+            onValueChange = { description = it },
+            label = { Text(text = "Description") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        TextField(
+            value = schedule,
+            onValueChange = { schedule = it },
+            label = { Text(text = "Weekly schedule") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        //only shows if something is wrong
+        if (errorMessage != "") {
+            Text(text = errorMessage, color = Color.Red)
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(
+            onClick = {
+                //turns the text into a number or null if its not a number
+                val hoursNumber = hours.toIntOrNull()
+                val minutesNumber = minutes.toIntOrNull()
+                if (title == "") {
+                    errorMessage = "Give your plan a name"
+                } else if (hoursNumber == null || minutesNumber == null) {
+                    errorMessage = "Hours and minutes need to be numbers"
+                } else {
+                    viewModel.createPlan(title, hoursNumber, minutesNumber, description, schedule)
+                    onDone()
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(text = "Save Plan")
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
+            Text(text = "Cancel")
         }
     }
 }
@@ -119,10 +240,12 @@ fun PlanDetailsScreen(
     plan: StudyPlan,
     isActive: Boolean,
     onStartPlanClick: () -> Unit,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onDeleteClick: () -> Unit
 ) {
     var showSchedule by remember { mutableStateOf(false) }
     var showDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     //star fades to yellow when its your active plan
     val starColor by animateColorAsState(
@@ -158,6 +281,35 @@ fun PlanDetailsScreen(
         OutlinedButton(onClick = onBackClick, modifier = Modifier.fillMaxWidth()) {
             Text(text = "Back to Plans")
         }
+        //only your own plans can be deleted not the recommended ones
+        if (plan.level == "Custom") {
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(onClick = { showDeleteDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(text = "Delete this plan", color = Color.Red)
+            }
+        }
+    }
+
+    //asks before deleting the plan
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text(text = "Delete ${plan.title}?") },
+            text = { Text(text = "This plan will be gone for good.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteDialog = false
+                    onDeleteClick()
+                }) {
+                    Text(text = "Delete", color = Color.Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(text = "Cancel")
+                }
+            }
+        )
     }
 
     //confirmation dialog
@@ -190,7 +342,7 @@ fun TimerScreen(viewModel: MyelinViewModel) {
     val isRunning by viewModel.isRunning.collectAsState()
     var subject by rememberSaveable { mutableStateOf("") }
     var showDialog by remember { mutableStateOf(false) }
-
+    val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -220,6 +372,8 @@ fun TimerScreen(viewModel: MyelinViewModel) {
         ) {
             Text(text = "Finish and Save")
         }
+        Spacer(modifier = Modifier.height(24.dp))
+        LightSensorCard()
     }
 
     //asks before saving
@@ -232,6 +386,7 @@ fun TimerScreen(viewModel: MyelinViewModel) {
                 TextButton(onClick = {
                     showDialog = false
                     viewModel.finishSession(subject)
+                    playCelebrationSound(context) //plays the sound
                 }) {
                     Text(text = "Save")
                 }
@@ -250,6 +405,9 @@ fun TimerScreen(viewModel: MyelinViewModel) {
 fun ProgressScreen(viewModel: MyelinViewModel) {
     val sessions by viewModel.sessions.collectAsState()
     val totalSeconds by viewModel.totalSeconds.collectAsState()
+    val todaySeconds by viewModel.todaySeconds.collectAsState()
+    val weekSeconds by viewModel.weekSeconds.collectAsState()
+    var sessionToDeleteId by remember { mutableStateOf("") } //empty means nothing is being deleted
 
     //loads the sessions from firebase when the screen opens
     LaunchedEffect(Unit) {
@@ -258,19 +416,103 @@ fun ProgressScreen(viewModel: MyelinViewModel) {
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text(text = "Your Progress", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-        Text(text = "Total studied: ${formatTime(totalSeconds)}")
+        Spacer(modifier = Modifier.height(8.dp))
+        InfoCard(Icons.Default.DateRange, "Last 24 hours", formatHours(todaySeconds))
+        InfoCard(Icons.Default.DateRange, "Last 7 days", formatHours(weekSeconds))
+        InfoCard(Icons.Default.DateRange, "All time", formatHours(totalSeconds))
         Spacer(modifier = Modifier.height(12.dp))
+        Text(text = "Sessions", style = MaterialTheme.typography.titleLarge)
         if (sessions.isEmpty()) {
             Text(text = "No sessions yet. Finish a session on the Study tab and it will show here.")
         }
         LazyColumn {
             items(sessions) { session ->
-                InfoCard(
-                    Icons.Default.DateRange,
-                    if (session.subject == "") "No subject" else session.subject,
-                    "Time: ${formatTime(session.durationSeconds)}"
-                )
+                SessionCard(session = session, onDeleteClick = { sessionToDeleteId = session.id })
             }
         }
+    }
+
+    //asks before deleting the session
+    if (sessionToDeleteId != "") {
+        AlertDialog(
+            onDismissRequest = { sessionToDeleteId = "" },
+            title = { Text(text = "Delete this session?") },
+            text = { Text(text = "It will be taken off your progress for good.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteSession(sessionToDeleteId)
+                    sessionToDeleteId = ""
+                }) {
+                    Text(text = "Delete", color = Color.Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { sessionToDeleteId = "" }) {
+                    Text(text = "Cancel")
+                }
+            }
+        )
+    }
+}
+
+//shows how bright the room is using the light sensor
+@Composable
+fun LightSensorCard() {
+    val context = LocalContext.current
+    //holds the light sensor value
+    var lightValue by remember { mutableStateOf(0f) }
+    var hasSensor by remember { mutableStateOf(true) }
+
+    DisposableEffect(Unit) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
+
+        val lightSensorListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                if (event != null) {
+                    lightValue = event.values[0] //gets the light value
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+
+        //some phones dont have a light sensor so check first
+        if (lightSensor == null) {
+            hasSensor = false
+        } else {
+            sensorManager.registerListener(
+                lightSensorListener,
+                lightSensor,
+                SensorManager.SENSOR_DELAY_NORMAL
+            )
+        }
+
+        //stops listening when you leave the screen so it doesnt waste battery
+        onDispose {
+            sensorManager.unregisterListener(lightSensorListener)
+        }
+    }
+
+    //picks a message depending on how bright it is
+    val message = if (!hasSensor) {
+        "This phone has no light sensor"
+    } else if (lightValue < 50) {
+        "Too dark to study turn on a light"
+    } else if (lightValue < 300) {
+        "A bit dim but okay"
+    } else {
+        "Good light for studying"
+    }
+
+    InfoCard(Icons.Default.Info, "Light: $lightValue lx", message)
+}
+
+//plays the celebration sound when a session is saved
+fun playCelebrationSound(context: Context) {
+    val mediaPlayer = MediaPlayer.create(context, R.raw.celebrate)
+    mediaPlayer.start()
+    //frees up the player when the sound is finished
+    mediaPlayer.setOnCompletionListener {
+        mediaPlayer.release()
     }
 }

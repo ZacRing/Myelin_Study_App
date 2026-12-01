@@ -1,14 +1,15 @@
 package com.example.myelin
 
 // the outline for a study plan and its attributes
+// every field has a default value so firebase can turn a document back into a plan
 data class StudyPlan(
-    val id: Int,
-    val title: String,
-    val level: String,
-    val hoursPerWeek: Int,
-    val sessionMinutes: Int,
-    val description: String,
-    val weeklySchedule: String
+    val id: Int = 0,
+    val title: String = "",
+    val level: String = "",
+    val hoursPerWeek: Int = 0,
+    val sessionMinutes: Int = 0,
+    val description: String = "",
+    val weeklySchedule: String = ""
 )
 
 // the recommended plans stored in the app
@@ -28,4 +29,11 @@ val planList = listOf(
     StudyPlan(5, "Night Owl", "Balanced", 12, 40,
         "Sessions scheduled for the evening when you focus best.",
         "Mon to Thu: 4 sessions from 8pm. Fri: 2 review sessions.")
+)
+
+//the plan you have started saved to firebase so it stays after closing the app
+//every field has a default value so firebase can turn it back into this class
+data class ActivePlan(
+    val id: Int = 0,
+    val title: String = ""
 )
