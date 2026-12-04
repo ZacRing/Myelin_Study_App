@@ -35,5 +35,6 @@ val planList = listOf(
 //every field has a default value so firebase can turn it back into this class
 data class ActivePlan(
     val id: Int = 0,
-    val title: String = ""
+    val title: String = "",
+    val sessionMinutes: Int = 0 //used for the pomodoro timer
 )

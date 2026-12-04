@@ -1,6 +1,7 @@
 package com.example.myelin
 
 import com.google.firebase.Firebase
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -20,10 +21,11 @@ class PlanRepository {
         plansCollection.add(plan).await() //firestore makes the document and waits for it to save
     }
 
-    //gets all your plans on the io thread
+    //gets all your plans newest first on the io thread
+    //newer plans have bigger ids so biggest first puts the newest at the top
     suspend fun getPlans(): List<StudyPlan> = withContext(Dispatchers.IO) {
         plansCollection
-            .orderBy("id")
+            .orderBy("id", Query.Direction.DESCENDING)
             .get()
             .await()
             .toObjects(StudyPlan::class.java)

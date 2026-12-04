@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.TimeZone
 
 //keeps all the data when the screen rotates and is shared by every screen
 class MyelinViewModel : ViewModel() {
@@ -23,6 +24,7 @@ class MyelinViewModel : ViewModel() {
     var selectedPlanId by mutableStateOf(1)
     var activePlanId by mutableStateOf(0) //0 means no plan picked yet
     var activePlanTitle by mutableStateOf("") //the name shown in the top bar
+    var activePlanMinutes by mutableStateOf(0) //how long each session is in your plan
 
     fun selectTab(index: Int) {
         selectedIndex = index
@@ -44,12 +46,19 @@ class MyelinViewModel : ViewModel() {
     }
 
     fun startPlan(id: Int) {
-        activePlanId = id
-        activePlanTitle = getSelectedPlan().title //saves the name so the top bar can show it
-        //saves it to firebase so its still there when you open the app again
+        setActivePlan(getSelectedPlan())
+    }
+
+    //makes a plan your current one and saves it to firebase so its still there when you open the app again
+    fun setActivePlan(plan: StudyPlan) {
+        activePlanId = plan.id
+        activePlanTitle = plan.title //the top bar shows this
+        activePlanMinutes = plan.sessionMinutes //the pomodoro timer uses this
         viewModelScope.launch {
             try {
-                planRepository.saveActivePlan(ActivePlan(id = activePlanId, title = activePlanTitle))
+                planRepository.saveActivePlan(
+                    ActivePlan(id = activePlanId, title = activePlanTitle, sessionMinutes = activePlanMinutes)
+                )
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -63,6 +72,7 @@ class MyelinViewModel : ViewModel() {
                 val activePlan = planRepository.getActivePlan()
                 activePlanId = activePlan.id
                 activePlanTitle = activePlan.title
+                activePlanMinutes = activePlan.sessionMinutes
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -88,9 +98,22 @@ class MyelinViewModel : ViewModel() {
     private val _weekSeconds = MutableStateFlow(0)
     val weekSeconds: StateFlow<Int> = _weekSeconds
 
+    //how many days in a row you have studied
+    private val _streak = MutableStateFlow(0)
+    val streak: StateFlow<Int> = _streak
+
     //the plans you made yourself
     private val _customPlans = MutableStateFlow<List<StudyPlan>>(emptyList())
     val customPlans: StateFlow<List<StudyPlan>> = _customPlans
+
+    //pomodoro mode
+    var pomodoroMode by mutableStateOf(false) //false means the normal stopwatch
+    var focusFinished by mutableStateOf(false) //true when the focus time runs out
+    var onBreak by mutableStateOf(false) //true while you are on a break
+    val breakMinutes = 5
+
+    private val _breakSecondsLeft = MutableStateFlow(0)
+    val breakSecondsLeft: StateFlow<Int> = _breakSecondsLeft
 
     //counts up every second without freezing the screen
     fun startTimer() {
@@ -101,6 +124,11 @@ class MyelinViewModel : ViewModel() {
                 delay(1000)
                 if (_isRunning.value) {
                     _seconds.update { it + 1 }
+                    //in pomodoro mode stop when the focus time is up
+                    if (pomodoroMode && _seconds.value >= getFocusMinutes() * 60) {
+                        pauseTimer()
+                        focusFinished = true
+                    }
                 }
             }
         }
@@ -109,6 +137,53 @@ class MyelinViewModel : ViewModel() {
     //the while loop above stops when this is false
     fun pauseTimer() {
         _isRunning.value = false
+    }
+
+    //uses the session length from your current plan
+    fun getFocusMinutes(): Int {
+        //looks for your current plan in your plans and the recommended ones
+        val allPlans = _customPlans.value + planList
+        for (plan in allPlans) {
+            if (plan.id == activePlanId && plan.sessionMinutes > 0) {
+                return plan.sessionMinutes
+            }
+        }
+        //if your plans havent loaded yet it uses the length saved with your current plan
+        if (activePlanMinutes > 0) {
+            return activePlanMinutes
+        }
+        return 25 //should never get here because pomodoro needs a plan
+    }
+
+    //switches between stopwatch and pomodoro but only before you start
+    fun changeMode(pomodoro: Boolean) {
+        //pomodoro needs a plan so it knows how long each session is
+        if (pomodoro && activePlanId == 0) {
+            return
+        }
+        if (!_isRunning.value && _seconds.value == 0) {
+            pomodoroMode = pomodoro
+        }
+    }
+
+    //counts down the break the same way the timer counts up
+    fun startBreak() {
+        focusFinished = false
+        onBreak = true
+        _breakSecondsLeft.value = breakMinutes * 60
+        viewModelScope.launch {
+            while (onBreak && _breakSecondsLeft.value > 0) {
+                delay(1000)
+                if (onBreak) {
+                    _breakSecondsLeft.update { it - 1 }
+                }
+            }
+            onBreak = false //break is over back to studying
+        }
+    }
+
+    fun skipBreak() {
+        onBreak = false
     }
 
     //stops the timer and saves the session to firebase
@@ -157,6 +232,24 @@ class MyelinViewModel : ViewModel() {
                     _totalSeconds.value = total
                     _todaySeconds.value = today
                     _weekSeconds.value = week
+
+                    //works out your streak by finding every day you studied
+                    val daysStudied = mutableSetOf<Long>()
+                    for (session in list) {
+                        daysStudied.add(getDayNumber(session.timestamp))
+                    }
+                    var day = getDayNumber(now)
+                    //if you havent studied yet today the streak still counts from yesterday
+                    if (!daysStudied.contains(day)) {
+                        day = day - 1
+                    }
+                    //counts back one day at a time until a day was missed
+                    var streakCount = 0
+                    while (daysStudied.contains(day)) {
+                        streakCount++
+                        day = day - 1
+                    }
+                    _streak.value = streakCount
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -165,7 +258,15 @@ class MyelinViewModel : ViewModel() {
     }
 
     //makes a new plan and saves it to firebase
-    fun createPlan(title: String, hoursPerWeek: Int, sessionMinutes: Int, description: String, weeklySchedule: String) {
+    fun createPlan(
+        title: String,
+        level: String,
+        hoursPerWeek: Int,
+        sessionMinutes: Int,
+        description: String,
+        weeklySchedule: String,
+        makeCurrent: Boolean
+    ) {
         //finds the biggest id so the new plan gets a new one even after deleting
         var biggestId = 100 //your plans start at 101 so they dont clash with the recommended ones
         for (customPlan in _customPlans.value) {
@@ -176,12 +277,16 @@ class MyelinViewModel : ViewModel() {
         val plan = StudyPlan(
             id = biggestId + 1,
             title = title,
-            level = "Custom",
+            level = level,
             hoursPerWeek = hoursPerWeek,
             sessionMinutes = sessionMinutes,
             description = description,
             weeklySchedule = weeklySchedule
         )
+        //if the switch was on it becomes your current plan straight away
+        if (makeCurrent) {
+            setActivePlan(plan)
+        }
         viewModelScope.launch {
             try {
                 planRepository.savePlan(plan)
@@ -222,6 +327,8 @@ class MyelinViewModel : ViewModel() {
         if (wasActive) {
             activePlanId = 0
             activePlanTitle = "" //clears the top bar
+            activePlanMinutes = 0
+            pomodoroMode = false //no plan means no pomodoro
         }
         viewModelScope.launch {
             try {
@@ -253,4 +360,10 @@ fun formatHours(totalSeconds: Int): String {
     val minutes = (totalSeconds % 3600) / 60
     val seconds = totalSeconds % 60
     return "${hours}h ${minutes}m ${seconds}s"
+}
+
+//turns a time into a day number so we can tell which days you studied
+fun getDayNumber(time: Long): Long {
+    val offset = TimeZone.getDefault().getOffset(time) //so the day changes at midnight where you live
+    return (time + offset) / (24 * 60 * 60 * 1000L)
 }

@@ -1,5 +1,24 @@
 package com.example.myelin
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.key
+import nl.dionsegijn.konfetti.compose.KonfettiView
+import nl.dionsegijn.konfetti.core.Party
+import nl.dionsegijn.konfetti.core.Position
+import nl.dionsegijn.konfetti.core.emitter.Emitter
+import java.util.concurrent.TimeUnit
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -106,10 +125,58 @@ fun SessionCard(session: StudySession, onDeleteClick: () -> Unit) {
     }
 }
 
-//home page with total time studied and a featured plan
+//shows your level with a bar to the next one and your streak
+@Composable
+fun StreakLevelCard(streak: Int, totalSeconds: Int) {
+    val level = getLevel(totalSeconds)
+    val nextLevel = getNextLevel(level)
+
+    //how far you are between this level and the next one from 0 to 1
+    var progress = 1f //full bar if you are at the top level
+    if (nextLevel != level) {
+        val start = level.hoursNeeded * 3600
+        val end = nextLevel.hoursNeeded * 3600
+        progress = (totalSeconds - start).toFloat() / (end - start)
+    }
+
+    //the bar slides up to the right place instead of jumping
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(durationMillis = 1000),
+        label = "level"
+    )
+
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "Level ${level.number}: ${level.name}", style = MaterialTheme.typography.titleLarge)
+                Text(text = "🔥 $streak", style = MaterialTheme.typography.titleLarge)
+            }
+            Text(text = if (streak == 0) "Study today to start a streak" else "$streak day streak")
+            Spacer(modifier = Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            if (nextLevel == level) {
+                Text(text = "Top level reached!")
+            } else {
+                Text(text = "${formatHours(nextLevel.hoursNeeded * 3600 - totalSeconds)} to ${nextLevel.name}")
+            }
+        }
+    }
+}
+
+//home page with your level streak time studied and a featured plan
 @Composable
 fun HomeScreen(viewModel: MyelinViewModel, onStartStudyClick: () -> Unit, onPlanClick: (StudyPlan) -> Unit) {
     val totalSeconds by viewModel.totalSeconds.collectAsState()
+    val streak by viewModel.streak.collectAsState()
 
     //loads the sessions from firebase when the screen opens
     LaunchedEffect(Unit) {
@@ -123,6 +190,7 @@ fun HomeScreen(viewModel: MyelinViewModel, onStartStudyClick: () -> Unit, onPlan
         Text(text = "Myelin", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Text(text = "Disco ergo sum")
         Spacer(modifier = Modifier.height(16.dp))
+        StreakLevelCard(streak = streak, totalSeconds = totalSeconds)
         InfoCard(Icons.Default.DateRange, "Time studied", formatTime(totalSeconds))
         Spacer(modifier = Modifier.height(16.dp))
         Button(onClick = onStartStudyClick, modifier = Modifier.fillMaxWidth()) {
@@ -156,54 +224,131 @@ fun PlansListingScreen(viewModel: MyelinViewModel, onPlanClick: (StudyPlan) -> U
     }
 }
 
-//form to make your own plan
+//form to make your own plan with a mix of inputs instead of just text boxes
 @Composable
 fun CreatePlanScreen(viewModel: MyelinViewModel, onDone: () -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
-    var hours by rememberSaveable { mutableStateOf("") }
-    var minutes by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
-    var schedule by rememberSaveable { mutableStateOf("") }
+    var level by rememberSaveable { mutableStateOf("Balanced") }
+    var sessionMinutes by rememberSaveable { mutableStateOf(25) }
+    var sessionsPerDay by rememberSaveable { mutableStateOf(2f) } //the slider uses decimal numbers
+    var studyDays by remember { mutableStateOf(listOf("Mon", "Wed", "Fri")) }
+    var makeCurrent by rememberSaveable { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf("") }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    val allDays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    val minuteOptions = listOf(15, 25, 45, 60)
+    val levelOptions = listOf("Easy", "Balanced", "Intense")
+
+    //works out the hours a week from the days sessions and minutes so you dont have to
+    val sessions = sessionsPerDay.toInt()
+    val minutesPerWeek = studyDays.size * sessions * sessionMinutes
+    val hoursPerWeek = (minutesPerWeek + 30) / 60 //rounds to the nearest hour
+
+    //scrolls because the form is taller than the screen
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(text = "Create a Plan", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(12.dp))
+
+        //text box for the name
         TextField(
             value = title,
             onValueChange = { title = it },
             label = { Text(text = "Plan name") },
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        TextField(
-            value = hours,
-            onValueChange = { hours = it },
-            label = { Text(text = "Hours per week") },
-            modifier = Modifier.fillMaxWidth()
+        Spacer(modifier = Modifier.height(16.dp))
+
+        //chips to pick how long each session is
+        Text(text = "Session length", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (minutes in minuteOptions) {
+                FilterChip(
+                    selected = sessionMinutes == minutes,
+                    onClick = { sessionMinutes = minutes },
+                    label = { Text(text = "$minutes min") }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+
+        //slider for how many sessions a day
+        Text(text = "Sessions per day: $sessions", style = MaterialTheme.typography.titleMedium)
+        Slider(
+            value = sessionsPerDay,
+            onValueChange = { sessionsPerDay = it },
+            valueRange = 1f..8f,
+            steps = 6 //so it snaps to whole numbers 1 to 8
         )
         Spacer(modifier = Modifier.height(8.dp))
-        TextField(
-            value = minutes,
-            onValueChange = { minutes = it },
-            label = { Text(text = "Minutes per session") },
-            modifier = Modifier.fillMaxWidth()
-        )
+
+        //tap the days you want to study they fill in when picked
+        Text(text = "Study days", style = MaterialTheme.typography.titleMedium)
         Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (day in allDays) {
+                val picked = studyDays.contains(day)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable {
+                            //takes the day out if it was picked or adds it if it wasnt
+                            studyDays = if (picked) studyDays - day else studyDays + day
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = day,
+                        fontSize = 12.sp,
+                        color = if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+
+        //chips to pick how hard the plan is
+        Text(text = "Intensity", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in levelOptions) {
+                FilterChip(
+                    selected = level == option,
+                    onClick = { level = option },
+                    label = { Text(text = option) }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+
+        //text box for the description its optional
         TextField(
             value = description,
             onValueChange = { description = it },
-            label = { Text(text = "Description") },
+            label = { Text(text = "Description (optional)") },
             modifier = Modifier.fillMaxWidth()
         )
+        Spacer(modifier = Modifier.height(16.dp))
+
+        //switch to make it your current plan straight away
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = "Make this my current plan", style = MaterialTheme.typography.titleMedium)
+            Switch(checked = makeCurrent, onCheckedChange = { makeCurrent = it })
+        }
         Spacer(modifier = Modifier.height(8.dp))
-        TextField(
-            value = schedule,
-            onValueChange = { schedule = it },
-            label = { Text(text = "Weekly schedule") },
-            modifier = Modifier.fillMaxWidth()
+
+        //live summary that changes as you pick things
+        InfoCard(
+            Icons.Default.DateRange,
+            if (minutesPerWeek < 60) "$minutesPerWeek minutes a week" else "About $hoursPerWeek hours a week",
+            "${studyDays.size} days a week, $sessions sessions of $sessionMinutes minutes a day"
         )
-        Spacer(modifier = Modifier.height(8.dp))
+
         //only shows if something is wrong
         if (errorMessage != "") {
             Text(text = errorMessage, color = Color.Red)
@@ -211,15 +356,31 @@ fun CreatePlanScreen(viewModel: MyelinViewModel, onDone: () -> Unit) {
         Spacer(modifier = Modifier.height(16.dp))
         Button(
             onClick = {
-                //turns the text into a number or null if its not a number
-                val hoursNumber = hours.toIntOrNull()
-                val minutesNumber = minutes.toIntOrNull()
                 if (title == "") {
                     errorMessage = "Give your plan a name"
-                } else if (hoursNumber == null || minutesNumber == null) {
-                    errorMessage = "Hours and minutes need to be numbers"
+                } else if (studyDays.isEmpty()) {
+                    errorMessage = "Pick at least one day to study"
                 } else {
-                    viewModel.createPlan(title, hoursNumber, minutesNumber, description, schedule)
+                    //builds the weekly schedule text from the days in order like Mon, Wed, Fri: 2 sessions of 25 minutes
+                    var schedule = ""
+                    for (day in allDays) {
+                        if (studyDays.contains(day)) {
+                            if (schedule != "") {
+                                schedule += ", "
+                            }
+                            schedule += day
+                        }
+                    }
+                    schedule += ": $sessions sessions of $sessionMinutes minutes"
+                    viewModel.createPlan(
+                        title = title,
+                        level = level,
+                        hoursPerWeek = hoursPerWeek,
+                        sessionMinutes = sessionMinutes,
+                        description = if (description == "") "My own study plan" else description,
+                        weeklySchedule = schedule,
+                        makeCurrent = makeCurrent
+                    )
                     onDone()
                 }
             },
@@ -281,8 +442,8 @@ fun PlanDetailsScreen(
         OutlinedButton(onClick = onBackClick, modifier = Modifier.fillMaxWidth()) {
             Text(text = "Back to Plans")
         }
-        //only your own plans can be deleted not the recommended ones
-        if (plan.level == "Custom") {
+        //only your own plans can be deleted they have ids from 101 up
+        if (plan.id > 100) {
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(onClick = { showDeleteDialog = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(text = "Delete this plan", color = Color.Red)
@@ -340,40 +501,113 @@ fun PlanDetailsScreen(
 fun TimerScreen(viewModel: MyelinViewModel) {
     val seconds by viewModel.seconds.collectAsState()
     val isRunning by viewModel.isRunning.collectAsState()
+    val breakSecondsLeft by viewModel.breakSecondsLeft.collectAsState()
     var subject by rememberSaveable { mutableStateOf("") }
     var showDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        //the time animates every time it changes
-        AnimatedContent(targetState = seconds, label = "timer") { time ->
-            Text(text = formatTime(time), fontSize = 64.sp)
-        }
-        Spacer(modifier = Modifier.height(24.dp))
-        TextField(
-            value = subject,
-            onValueChange = { subject = it },
-            label = { Text(text = "Subject") }
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(
-            onClick = { if (isRunning) viewModel.pauseTimer() else viewModel.startTimer() },
-            modifier = Modifier.fillMaxWidth()
+    var confettiKey by remember { mutableStateOf(0) } //goes up by one every time you save which fires the confetti
+
+    //how long the focus part lasts in pomodoro mode
+    val focusSeconds = viewModel.getFocusMinutes() * 60
+
+    //box so the confetti can go on top of everything else
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Text(text = if (isRunning) "Pause" else "Start")
+            //on a break it shows the break countdown instead of the timer
+            if (viewModel.onBreak) {
+                Text(text = "Break time", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.height(16.dp))
+                AnimatedContent(targetState = breakSecondsLeft, label = "break") { time ->
+                    Text(text = formatTime(time), fontSize = 64.sp)
+                }
+                Text(text = "Stretch get some water and rest your eyes")
+                Spacer(modifier = Modifier.height(24.dp))
+                OutlinedButton(onClick = { viewModel.skipBreak() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(text = "Skip break")
+                }
+            } else {
+                //pick stopwatch or pomodoro the filled button is the one thats on
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (viewModel.pomodoroMode) {
+                        OutlinedButton(onClick = { viewModel.changeMode(false) }, modifier = Modifier.weight(1f)) {
+                            Text(text = "Stopwatch")
+                        }
+                        Button(onClick = { }, modifier = Modifier.weight(1f)) {
+                            Text(text = "Pomodoro")
+                        }
+                    } else {
+                        Button(onClick = { }, modifier = Modifier.weight(1f)) {
+                            Text(text = "Stopwatch")
+                        }
+                        OutlinedButton(onClick = { viewModel.changeMode(true) }, modifier = Modifier.weight(1f)) {
+                            Text(text = "Pomodoro")
+                        }
+                    }
+                }
+                //pomodoro needs a plan so it knows how long each session is
+                if (viewModel.activePlanId == 0) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(text = "Start a study plan to use Pomodoro", style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                if (viewModel.pomodoroMode) {
+                    //the ring fills up as the focus time goes on and the time counts down
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            progress = { seconds.toFloat() / focusSeconds },
+                            modifier = Modifier.size(200.dp),
+                            strokeWidth = 10.dp
+                        )
+                        AnimatedContent(targetState = focusSeconds - seconds, label = "pomodoro") { time ->
+                            Text(text = formatTime(time), fontSize = 48.sp)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(text = "${viewModel.getFocusMinutes()} minutes focus then a ${viewModel.breakMinutes} minute break")
+                } else {
+                    //the time animates every time it changes
+                    AnimatedContent(targetState = seconds, label = "timer") { time ->
+                        Text(text = formatTime(time), fontSize = 64.sp)
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                TextField(
+                    value = subject,
+                    onValueChange = { subject = it },
+                    label = { Text(text = "Subject") }
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = { if (isRunning) viewModel.pauseTimer() else viewModel.startTimer() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(text = if (isRunning) "Pause" else "Start")
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { if (seconds > 0) showDialog = true }, //only saves if the timer has been started
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(text = "Finish and Save")
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                LightSensorCard()
+            }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = { if (seconds > 0) showDialog = true }, //only saves if the timer has been started
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(text = "Finish and Save")
+
+        //the confetti a new key makes a new burst every time you save
+        if (confettiKey > 0) {
+            key(confettiKey) {
+                KonfettiView(
+                    modifier = Modifier.fillMaxSize(),
+                    parties = celebrationParty()
+                )
+            }
         }
-        Spacer(modifier = Modifier.height(24.dp))
-        LightSensorCard()
     }
 
     //asks before saving
@@ -387,6 +621,7 @@ fun TimerScreen(viewModel: MyelinViewModel) {
                     showDialog = false
                     viewModel.finishSession(subject)
                     playCelebrationSound(context) //plays the sound
+                    confettiKey++ //fires the confetti
                 }) {
                     Text(text = "Save")
                 }
@@ -394,6 +629,35 @@ fun TimerScreen(viewModel: MyelinViewModel) {
             dismissButton = {
                 TextButton(onClick = { showDialog = false }) {
                     Text(text = "Keep going")
+                }
+            }
+        )
+    }
+
+    //shows when the pomodoro focus time runs out
+    if (viewModel.focusFinished) {
+        AlertDialog(
+            onDismissRequest = { }, //you have to pick one of the buttons
+            title = { Text(text = "Focus session done!") },
+            text = { Text(text = "You focused for ${formatTime(seconds)}. Time for a ${viewModel.breakMinutes} minute break.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.finishSession(subject)
+                    playCelebrationSound(context)
+                    confettiKey++
+                    viewModel.startBreak()
+                }) {
+                    Text(text = "Save and take a break")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    viewModel.finishSession(subject)
+                    playCelebrationSound(context)
+                    confettiKey++
+                    viewModel.focusFinished = false
+                }) {
+                    Text(text = "Just save")
                 }
             }
         )
@@ -515,4 +779,19 @@ fun playCelebrationSound(context: Context) {
     mediaPlayer.setOnCompletionListener {
         mediaPlayer.release()
     }
+}
+
+
+//the confetti burst for finishing a session in myelins colours
+fun celebrationParty(): List<Party> {
+    val party = Party(
+        speed = 0f,
+        maxSpeed = 30f,
+        damping = 0.9f, //how quickly the pieces slow down
+        spread = 360, //shoots out in every direction
+        colors = listOf(0x7C4DFF, 0x448AFF, 0xFFC107, 0x69F0AE, 0xFF4081), //purple blue gold green pink
+        emitter = Emitter(duration = 100, TimeUnit.MILLISECONDS).max(100), //100 pieces in one quick burst
+        position = Position.Relative(0.5, 0.3) //middle of the screen near the top
+    )
+    return listOf(party)
 }

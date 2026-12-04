@@ -68,9 +68,10 @@ fun MainFunction() {
     //shared between screens
     val myelinViewModel: MyelinViewModel = viewModel()
 
-    //gets your current plan from firebase when the app opens
+    //gets your current plan and your own plans from firebase when the app opens
     LaunchedEffect(Unit) {
         myelinViewModel.loadActivePlan()
+        myelinViewModel.loadPlans()
     }
 
     val navItemList = listOf(
@@ -169,11 +170,13 @@ fun MainFunction() {
                     onStartPlanClick = {
                         myelinViewModel.startPlan(myelinViewModel.selectedPlanId)
                         myelinViewModel.selectTab(2)
+
                         navController.navigate(Screen.Timer.route)
                     },
                     onBackClick = {
                         myelinViewModel.selectTab(1)
                         navController.navigate(Screen.Plans.route)
+
                     },
                     onDeleteClick = {
                         //go back to the plans list first then delete the plan
