@@ -1,5 +1,11 @@
 package com.example.myelin
 
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -794,4 +800,122 @@ fun celebrationParty(): List<Party> {
         position = Position.Relative(0.5, 0.3) //middle of the screen near the top
     )
     return listOf(party)
+}
+
+
+//a bigger burst of confetti from both sides for unlocking a badge
+fun badgeParty(): List<Party> {
+    val left = Party(
+        speed = 0f,
+        maxSpeed = 40f,
+        damping = 0.9f,
+        spread = 360,
+        colors = listOf(0x7C4DFF, 0x448AFF, 0xFFC107, 0x69F0AE, 0xFF4081),
+        emitter = Emitter(duration = 300, TimeUnit.MILLISECONDS).max(150),
+        position = Position.Relative(0.25, 0.3)
+    )
+    val right = Party(
+        speed = 0f,
+        maxSpeed = 40f,
+        damping = 0.9f,
+        spread = 360,
+        colors = listOf(0x7C4DFF, 0x448AFF, 0xFFC107, 0x69F0AE, 0xFF4081),
+        emitter = Emitter(duration = 300, TimeUnit.MILLISECONDS).max(150),
+        position = Position.Relative(0.75, 0.3)
+    )
+    return listOf(left, right)
+}
+
+//all the badges unlocked ones in colour and locked ones faded with a lock
+@Composable
+fun BadgesScreen(viewModel: MyelinViewModel) {
+    val unlocked by viewModel.unlockedBadges.collectAsState()
+
+    //counts how many you have unlocked
+    var count = 0
+    for (badge in badgeList) {
+        if (unlocked.contains(badge.id)) {
+            count++
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text(text = "Achievements", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text(text = "Cogito ergo sum. Disco ergo sum.", fontStyle = FontStyle.Italic)
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(text = "$count of ${badgeList.size} unlocked")
+        Spacer(modifier = Modifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = { count.toFloat() / badgeList.size },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        //two badges in each row
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(badgeList) { badge ->
+                BadgeCard(badge = badge, isUnlocked = unlocked.contains(badge.id))
+            }
+        }
+    }
+}
+
+//one badge card faded with a lock if you havent unlocked it yet
+@Composable
+fun BadgeCard(badge: Badge, isUnlocked: Boolean) {
+    Card(modifier = Modifier.fillMaxWidth().alpha(if (isUnlocked) 1f else 0.4f)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(text = if (isUnlocked) badge.emoji else "🔒", fontSize = 36.sp)
+            Text(text = badge.name, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(text = badge.meaning, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = badge.howToUnlock, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+//pop up when you unlock a badge with a big confetti burst on top
+@Composable
+fun BadgeUnlockedPopup(badges: List<Badge>, onDismiss: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f)) //darkens the screen behind
+            .clickable { }, //stops taps going through to the screen behind
+        contentAlignment = Alignment.Center
+    ) {
+        Card(modifier = Modifier.padding(32.dp)) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = if (badges.size == 1) "Badge unlocked!" else "${badges.size} badges unlocked!",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                for (badge in badges) {
+                    Text(text = badge.emoji, fontSize = 48.sp)
+                    Text(text = badge.name, style = MaterialTheme.typography.titleLarge)
+                    Text(text = badge.meaning, fontStyle = FontStyle.Italic)
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+                Button(onClick = onDismiss) {
+                    Text(text = "Disco ergo sum")
+                }
+            }
+        }
+        //the confetti goes over the top of the card
+        KonfettiView(
+            modifier = Modifier.fillMaxSize(),
+            parties = badgeParty()
+        )
+    }
 }

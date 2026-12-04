@@ -18,6 +18,7 @@ class MyelinViewModel : ViewModel() {
 
     private val repository = SessionRepository()
     private val planRepository = PlanRepository()
+    private val badgeRepository = BadgeRepository()
 
     //navigation same as the dog view model
     var selectedIndex by mutableStateOf(0)
@@ -114,6 +115,17 @@ class MyelinViewModel : ViewModel() {
 
     private val _breakSecondsLeft = MutableStateFlow(0)
     val breakSecondsLeft: StateFlow<Int> = _breakSecondsLeft
+
+    //the ids of every badge you have unlocked
+    private val _unlockedBadges = MutableStateFlow<List<String>>(emptyList())
+    val unlockedBadges: StateFlow<List<String>> = _unlockedBadges
+
+    //badges you just unlocked the pop up shows these
+    private val _newBadges = MutableStateFlow<List<Badge>>(emptyList())
+    val newBadges: StateFlow<List<Badge>> = _newBadges
+
+    //stops badges being checked before your saved ones have loaded
+    private var badgesLoaded = false
 
     //counts up every second without freezing the screen
     fun startTimer() {
@@ -251,6 +263,7 @@ class MyelinViewModel : ViewModel() {
                     }
                     _streak.value = streakCount
                 }
+                checkBadges() //sees if you unlocked anything new
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -302,6 +315,7 @@ class MyelinViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 _customPlans.value = planRepository.getPlans()
+                checkBadges() //making a plan unlocks methodus
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -343,6 +357,83 @@ class MyelinViewModel : ViewModel() {
             }
         }
     }
+
+    //gets the badges you already unlocked from firebase when the app opens
+    fun loadBadges() {
+        viewModelScope.launch {
+            try {
+                _unlockedBadges.value = badgeRepository.getBadges()
+                badgesLoaded = true
+                checkBadges()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    //works out which badges you have earned and saves any new ones
+    fun checkBadges() {
+        //waits until your saved badges have loaded so old ones dont pop up again
+        if (!badgesLoaded) return
+
+        val sessionList = _sessions.value
+        val earned = mutableListOf<String>()
+        if (sessionList.isNotEmpty()) {
+            earned.add("cogito")
+        }
+        if (_streak.value >= 3) {
+            earned.add("ergo")
+        }
+        if (_streak.value >= 7) {
+            earned.add("sum")
+        }
+        if (_customPlans.value.isNotEmpty()) {
+            earned.add("methodus")
+        }
+        for (session in sessionList) {
+            if (session.durationSeconds >= 3600) {
+                earned.add("meditationes")
+            }
+            val hour = getHourOfDay(session.timestamp)
+            if (hour >= 22 || hour < 4) {
+                earned.add("noctua")
+            }
+            if (hour >= 4 && hour < 8) {
+                earned.add("aurora")
+            }
+        }
+        if (_totalSeconds.value >= 10 * 3600) {
+            earned.add("disco")
+        }
+
+        //finds the ones you didnt have before
+        val allUnlocked = _unlockedBadges.value.toMutableList()
+        val newOnes = mutableListOf<Badge>()
+        for (badge in badgeList) {
+            if (earned.contains(badge.id) && !allUnlocked.contains(badge.id)) {
+                allUnlocked.add(badge.id)
+                newOnes.add(badge)
+            }
+        }
+
+        //shows the pop up and saves them to firebase
+        if (newOnes.isNotEmpty()) {
+            _unlockedBadges.value = allUnlocked
+            _newBadges.value = _newBadges.value + newOnes
+            viewModelScope.launch {
+                try {
+                    badgeRepository.saveBadges(allUnlocked)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+    }
+
+    //closes the badge unlocked pop up
+    fun dismissNewBadges() {
+        _newBadges.value = emptyList()
+    }
 }
 
 //turns 125 seconds into 02:05
@@ -366,4 +457,11 @@ fun formatHours(totalSeconds: Int): String {
 fun getDayNumber(time: Long): Long {
     val offset = TimeZone.getDefault().getOffset(time) //so the day changes at midnight where you live
     return (time + offset) / (24 * 60 * 60 * 1000L)
+}
+
+//gets the hour of the day from 0 to 23 so we can tell if you studied late or early
+fun getHourOfDay(time: Long): Int {
+    val offset = TimeZone.getDefault().getOffset(time)
+    val millisIntoDay = (time + offset) % (24 * 60 * 60 * 1000L)
+    return (millisIntoDay / (60 * 60 * 1000L)).toInt()
 }
