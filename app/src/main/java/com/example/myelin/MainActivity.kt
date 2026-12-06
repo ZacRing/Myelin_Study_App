@@ -3,7 +3,12 @@ package com.example.myelin
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -16,6 +21,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -26,8 +32,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -39,8 +49,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         //enableEdgeToEdge()
         setContent {
-            MyelinTheme {
-                MainFunction()
+            //the view model is made out here so the theme can read dark mode from it
+            val myelinViewModel: MyelinViewModel = viewModel()
+            MyelinTheme(darkTheme = myelinViewModel.darkMode) {
+                MainFunction(myelinViewModel)
             }
         }
     }
@@ -67,20 +79,20 @@ data class NavItem(
 //topbar is an experimental api so kotlin needs this
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainFunction() {
+fun MainFunction(myelinViewModel: MyelinViewModel) {
     //moves between screens
     val navController = rememberNavController()
-    //shared between screens
-    val myelinViewModel: MyelinViewModel = viewModel()
 
     //badges you just unlocked
     val newBadges by myelinViewModel.newBadges.collectAsState()
 
-    //gets your current plan your own plans and your badges from firebase when the app opens
+    //gets your theme current plan your own plans your badges and the quote when the app opens
     LaunchedEffect(Unit) {
+        myelinViewModel.loadTheme()
         myelinViewModel.loadActivePlan()
         myelinViewModel.loadPlans()
         myelinViewModel.loadBadges()
+        myelinViewModel.loadQuote()
     }
 
     val navItemList = listOf(
@@ -96,15 +108,30 @@ fun MainFunction() {
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(text = "Myelin")
-                        //shows your current plan on every screen
-                        if (myelinViewModel.activePlanTitle != "") {
-                            Text(
-                                text = "Current plan: ${myelinViewModel.activePlanTitle}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        //the little neuron logo next to the name
+                        Image(
+                            painter = painterResource(id = R.drawable.myelin_logo),
+                            contentDescription = "Myelin logo",
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(text = "Myelin", style = MaterialTheme.typography.titleLarge)
+                            //shows your current plan on every screen
+                            if (myelinViewModel.activePlanTitle != "") {
+                                Text(
+                                    text = "Current plan: ${myelinViewModel.activePlanTitle}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
+                    }
+                },
+                actions = {
+                    //moon in light mode sun in dark mode tap it to switch
+                    IconButton(onClick = { myelinViewModel.toggleDarkMode() }) {
+                        Text(text = if (myelinViewModel.darkMode) "☀️" else "🌙", fontSize = 22.sp)
                     }
                 }
             )

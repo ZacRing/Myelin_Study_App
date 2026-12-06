@@ -2,10 +2,26 @@ package com.example.myelin.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+//myelins colours purple like the neuron teal like the myelin sheath and gold like the nucleus
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+//light mode
+val MyelinPurple = Color(0xFF5B3FD9)
+val MyelinTeal = Color(0xFF00897B)
+val MyelinGold = Color(0xFFB07D00)
+val LightBackground = Color(0xFFF7F5FF)
+val LightSurface = Color(0xFFFFFFFF)
+val LightCard = Color(0xFFECE7FF) //the cards are a soft purple
+val LightCardDarker = Color(0xFFE2DBFF)
+val LightText = Color(0xFF1C1830)
+val LightTextFaded = Color(0xFF5E5875)
+
+//dark mode
+val MyelinPurpleLight = Color(0xFFB9A8FF)
+val MyelinTealLight = Color(0xFF5FE0D6)
+val MyelinGoldLight = Color(0xFFFFCF5C)
+val DarkBackground = Color(0xFF0F0B1E) //almost black with a bit of purple
+val DarkSurface = Color(0xFF1A1530)
+val DarkCard = Color(0xFF2A2347)
+val DarkCardDarker = Color(0xFF221C3C)
+val DarkText = Color(0xFFEAE6FF)
+val DarkTextFaded = Color(0xFFB3ACCF)

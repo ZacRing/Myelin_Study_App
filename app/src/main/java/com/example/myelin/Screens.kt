@@ -1,5 +1,16 @@
 package com.example.myelin
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import java.io.File
+import kotlin.math.log10
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -178,24 +189,51 @@ fun StreakLevelCard(streak: Int, totalSeconds: Int) {
     }
 }
 
-//home page with your level streak time studied and a featured plan
+//home page with the logo the brain visual the quote your level and your plan
 @Composable
 fun HomeScreen(viewModel: MyelinViewModel, onStartStudyClick: () -> Unit, onPlanClick: (StudyPlan) -> Unit) {
     val totalSeconds by viewModel.totalSeconds.collectAsState()
+    val weekSeconds by viewModel.weekSeconds.collectAsState()
     val streak by viewModel.streak.collectAsState()
+    val quote by viewModel.quote.collectAsState()
+    val customPlans by viewModel.customPlans.collectAsState()
+    val recommendation by viewModel.recommendation.collectAsState()
 
     //loads the sessions from firebase when the screen opens
     LaunchedEffect(Unit) {
         viewModel.loadSessions()
     }
 
+    //finds your current plan in your plans and the recommended ones null means you dont have one
+    var activePlan: StudyPlan? = null
+    for (plan in customPlans + planList) {
+        if (plan.id == viewModel.activePlanId) {
+            activePlan = plan
+        }
+    }
+
+    //scrolls because the page is taller than the screen
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text = "Myelin", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-        Text(text = "Disco ergo sum")
+        //the neuron logo at the top
+        Image(
+            painter = painterResource(id = R.drawable.myelin_logo),
+            contentDescription = "Myelin logo",
+            modifier = Modifier.size(110.dp)
+        )
+        Text(text = "Myelin", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = "Disco ergo sum",
+            style = MaterialTheme.typography.titleMedium,
+            fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.secondary
+        )
+        Text(text = "I learn therefore I am", style = MaterialTheme.typography.bodySmall)
         Spacer(modifier = Modifier.height(16.dp))
+        MyelinBrainCard(totalSeconds = totalSeconds)
+        QuoteCard(quote = quote)
         StreakLevelCard(streak = streak, totalSeconds = totalSeconds)
         InfoCard(Icons.Default.DateRange, "Time studied", formatTime(totalSeconds))
         Spacer(modifier = Modifier.height(16.dp))
@@ -203,8 +241,16 @@ fun HomeScreen(viewModel: MyelinViewModel, onStartStudyClick: () -> Unit, onPlan
             Text(text = "Start Studying")
         }
         Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "Featured Plan", style = MaterialTheme.typography.titleLarge)
-        PlanCard(plan = planList[1], onClick = { onPlanClick(planList[1]) })
+
+        //shows your weekly goal if you have a plan or a plan picked for you if you dont
+        if (activePlan != null) {
+            val currentPlan: StudyPlan = activePlan //a val so kotlin knows its not null inside the click
+            Text(text = "Your Plan This Week", style = MaterialTheme.typography.titleLarge)
+            WeeklyGoalCard(plan = currentPlan, weekSeconds = weekSeconds, onClick = { onPlanClick(currentPlan) })
+        } else {
+            Text(text = "Recommended For You", style = MaterialTheme.typography.titleLarge)
+            RecommendedPlanCard(recommendation = recommendation, onClick = { onPlanClick(recommendation.plan) })
+        }
     }
 }
 
@@ -519,7 +565,7 @@ fun TimerScreen(viewModel: MyelinViewModel) {
     //box so the confetti can go on top of everything else
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -602,6 +648,7 @@ fun TimerScreen(viewModel: MyelinViewModel) {
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 LightSensorCard()
+                NoiseMeterCard()
             }
         }
 
@@ -840,7 +887,7 @@ fun BadgesScreen(viewModel: MyelinViewModel) {
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text(text = "Achievements", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text(text = "Your Badges", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Text(text = "Cogito ergo sum. Disco ergo sum.", fontStyle = FontStyle.Italic)
         Spacer(modifier = Modifier.height(12.dp))
         Text(text = "$count of ${badgeList.size} unlocked")
@@ -917,5 +964,212 @@ fun BadgeUnlockedPopup(badges: List<Badge>, onDismiss: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             parties = badgeParty()
         )
+    }
+}
+
+
+//shows how loud the room is using the microphone
+@Composable
+fun NoiseMeterCard() {
+    val context = LocalContext.current
+
+    //checks if you already said yes to the microphone
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    //asks for the microphone and updates hasPermission with your answer
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted -> hasPermission = granted }
+    )
+
+    var noiseLevel by remember { mutableStateOf(0) } //roughly how loud it is in decibels
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+
+    //starts the microphone when the screen opens and stops it when you leave
+    DisposableEffect(hasPermission) {
+        if (hasPermission) {
+            try {
+                val newRecorder = MediaRecorder(context)
+                newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+                newRecorder.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
+                newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB)
+                //it has to save somewhere so it uses a temporary file in the apps cache
+                newRecorder.setOutputFile(File(context.cacheDir, "noise_test.3gp").absolutePath)
+                newRecorder.prepare()
+                newRecorder.start()
+                recorder = newRecorder
+            } catch (e: Exception) {
+                e.printStackTrace() //if the microphone cant start the app doesnt crash
+            }
+        }
+        onDispose {
+            try {
+                recorder?.stop()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            recorder?.release() //frees up the microphone
+            recorder = null
+        }
+    }
+
+    //checks the loudness every half a second in a coroutine
+    LaunchedEffect(recorder) {
+        while (recorder != null) {
+            delay(500)
+            try {
+                val amplitude = recorder?.maxAmplitude ?: 0 //the loudest sound since the last check
+                //turns the amplitude into decibels
+                noiseLevel = if (amplitude > 0) (20 * log10(amplitude.toDouble())).toInt() else 0
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    //the bar slides instead of jumping
+    val animatedLevel by animateFloatAsState(
+        targetValue = noiseLevel / 90f,
+        animationSpec = tween(durationMillis = 400),
+        label = "noise"
+    )
+
+    //picks a message and colour depending on how loud it is
+    val message: String
+    val barColor: Color
+    if (noiseLevel < 45) {
+        message = "Quiet perfect for studying"
+        barColor = Color(0xFF69F0AE) //green
+    } else if (noiseLevel < 65) {
+        message = "A bit noisy but okay"
+        barColor = Color(0xFFFFC107) //amber
+    } else {
+        message = "Too loud try somewhere quieter"
+        barColor = Color(0xFFFF5252) //red
+    }
+
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            if (!hasPermission) {
+                //before you allow the microphone
+                Text(text = "Noise check", style = MaterialTheme.typography.titleLarge)
+                Text(text = "Allow the microphone to check if its quiet enough to study")
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
+                    Text(text = "Allow microphone")
+                }
+            } else {
+                Text(text = "Noise: about $noiseLevel dB", style = MaterialTheme.typography.titleLarge)
+                Text(text = message)
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { animatedLevel },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = barColor
+                )
+            }
+        }
+    }
+}
+
+
+//the quote of the day card on the home screen
+@Composable
+fun QuoteCard(quote: Quote) {
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(text = "Quote of the day", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = "\"${quote.q}\"", style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = "- ${quote.a}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.End))
+            //zenquotes asks for credit when using it for free
+            Text(text = "Quotes from zenquotes.io", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+        }
+    }
+}
+
+
+//shows how close you are to your plans weekly hours goal
+@Composable
+fun WeeklyGoalCard(plan: StudyPlan, weekSeconds: Int, onClick: () -> Unit) {
+    //how much of the goal is done from 0 to 1
+    val goalSeconds = plan.hoursPerWeek * 3600
+    var progress = 0f
+    if (goalSeconds > 0) {
+        progress = weekSeconds.toFloat() / goalSeconds
+    }
+    if (progress > 1f) {
+        progress = 1f //the bar cant go past full
+    }
+    val percent = (progress * 100).toInt()
+
+    //the bar slides up instead of jumping
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(durationMillis = 1000),
+        label = "goal"
+    )
+
+    //a different message depending on how far you are
+    val message = if (weekSeconds == 0) {
+        "Nothing yet this week start a session to get going"
+    } else if (progress < 0.5f) {
+        "Good start keep it going"
+    } else if (progress < 1f) {
+        "Over halfway there"
+    } else {
+        "Weekly goal smashed 🎉"
+    }
+
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable { onClick() }) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(text = plan.title, style = MaterialTheme.typography.titleLarge)
+            Text(text = "${plan.level}  ${plan.sessionMinutes} minute sessions", style = MaterialTheme.typography.bodySmall)
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(text = "Weekly goal", style = MaterialTheme.typography.titleMedium)
+                Text(text = "$percent%", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier.fillMaxWidth().height(8.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${formatHours(weekSeconds)} of ${plan.hoursPerWeek}h in the last 7 days",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+        }
+    }
+}
+
+//a plan picked for you with the reason why
+@Composable
+fun RecommendedPlanCard(recommendation: Recommendation, onClick: () -> Unit) {
+    val plan = recommendation.plan
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable { onClick() }) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            //why this plan was picked
+            Text(
+                text = "✨ ${recommendation.reason}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = plan.title, style = MaterialTheme.typography.titleLarge)
+            Text(text = "${plan.level}  ${plan.hoursPerWeek} hours a week  ${plan.sessionMinutes} minute sessions")
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = plan.description, style = MaterialTheme.typography.bodySmall)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = "Tap to see the plan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }

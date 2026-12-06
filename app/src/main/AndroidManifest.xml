@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- lets the app ask to use the microphone for the noise check -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- lets the app get the quote of the day from the internet -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

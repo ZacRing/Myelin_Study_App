@@ -19,6 +19,11 @@ class MyelinViewModel : ViewModel() {
     private val repository = SessionRepository()
     private val planRepository = PlanRepository()
     private val badgeRepository = BadgeRepository()
+    private val quoteRepository = QuoteRepository()
+    private val themeRepository = ThemeRepository()
+
+    //true when the app is in dark mode the theme in main activity reads this
+    var darkMode by mutableStateOf(false)
 
     //navigation same as the dog view model
     var selectedIndex by mutableStateOf(0)
@@ -26,6 +31,29 @@ class MyelinViewModel : ViewModel() {
     var activePlanId by mutableStateOf(0) //0 means no plan picked yet
     var activePlanTitle by mutableStateOf("") //the name shown in the top bar
     var activePlanMinutes by mutableStateOf(0) //how long each session is in your plan
+
+    //switches between dark and light mode and saves it to firebase so it stays the same next time
+    fun toggleDarkMode() {
+        darkMode = !darkMode
+        viewModelScope.launch {
+            try {
+                themeRepository.saveTheme(darkMode)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    //gets your dark or light choice from firebase when the app opens
+    fun loadTheme() {
+        viewModelScope.launch {
+            try {
+                darkMode = themeRepository.getTheme()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
 
     fun selectTab(index: Int) {
         selectedIndex = index
@@ -103,6 +131,13 @@ class MyelinViewModel : ViewModel() {
     private val _streak = MutableStateFlow(0)
     val streak: StateFlow<Int> = _streak
 
+    //the plan recommended on the home screen when you dont have a current plan
+    //starts as light start until your sessions have loaded
+    private val _recommendation = MutableStateFlow(
+        Recommendation(planList[3], "You are just getting started so build the habit gently")
+    )
+    val recommendation: StateFlow<Recommendation> = _recommendation
+
     //the plans you made yourself
     private val _customPlans = MutableStateFlow<List<StudyPlan>>(emptyList())
     val customPlans: StateFlow<List<StudyPlan>> = _customPlans
@@ -126,6 +161,11 @@ class MyelinViewModel : ViewModel() {
 
     //stops badges being checked before your saved ones have loaded
     private var badgesLoaded = false
+
+    //the quote of the day starts as a backup quote until the real one loads
+    private val _quote = MutableStateFlow(backupQuotes[0])
+    val quote: StateFlow<Quote> = _quote
+    private var quoteLoaded = false //so it only asks the api once
 
     //counts up every second without freezing the screen
     fun startTimer() {
@@ -262,11 +302,44 @@ class MyelinViewModel : ViewModel() {
                         day = day - 1
                     }
                     _streak.value = streakCount
+
+                    //picks a plan for you based on when and how much you study
+                    _recommendation.value = recommendPlan(list, total, week)
                 }
                 checkBadges() //sees if you unlocked anything new
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        }
+    }
+
+    //looks at your sessions and picks the recommended plan that suits you best
+    //the plans in planList are in id order so planList[0] is id 1
+    fun recommendPlan(list: List<StudySession>, total: Int, week: Int): Recommendation {
+        //adds up how much you studied at night and at the weekend
+        var nightSeconds = 0
+        var weekendSeconds = 0
+        for (session in list) {
+            val hour = getHourOfDay(session.timestamp)
+            if (hour >= 20 || hour < 4) {
+                nightSeconds += session.durationSeconds
+            }
+            val day = getDayOfWeek(session.timestamp)
+            if (day == 5 || day == 6) { //saturday or sunday
+                weekendSeconds += session.durationSeconds
+            }
+        }
+
+        if (total < 3600) {
+            return Recommendation(planList[3], "You are just getting started so build the habit gently")
+        } else if (week >= 15 * 3600) {
+            return Recommendation(planList[0], "You studied over 15 hours this week so you are ready for a big push")
+        } else if (nightSeconds * 2 > total) {
+            return Recommendation(planList[4], "Most of your studying happens at night")
+        } else if (weekendSeconds * 2 > total) {
+            return Recommendation(planList[2], "You do most of your studying at the weekend")
+        } else {
+            return Recommendation(planList[1], "You study regularly so a steady weekly plan suits you")
         }
     }
 
@@ -434,6 +507,20 @@ class MyelinViewModel : ViewModel() {
     fun dismissNewBadges() {
         _newBadges.value = emptyList()
     }
+
+    //gets the quote of the day from the api or a backup one if theres no internet
+    fun loadQuote() {
+        if (quoteLoaded) return
+        viewModelScope.launch {
+            try {
+                _quote.value = quoteRepository.getQuoteOfTheDay()
+                quoteLoaded = true
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _quote.value = backupQuotes.random() //picks a random one from the app
+            }
+        }
+    }
 }
 
 //turns 125 seconds into 02:05
@@ -458,6 +545,18 @@ fun getDayNumber(time: Long): Long {
     val offset = TimeZone.getDefault().getOffset(time) //so the day changes at midnight where you live
     return (time + offset) / (24 * 60 * 60 * 1000L)
 }
+
+//gets the day of the week 0 is monday and 6 is sunday
+//day 0 was a thursday so adding 3 lines it up with monday
+fun getDayOfWeek(time: Long): Int {
+    return ((getDayNumber(time) + 3) % 7).toInt()
+}
+
+//a recommended plan and the reason it was picked for you
+data class Recommendation(
+    val plan: StudyPlan,
+    val reason: String
+)
 
 //gets the hour of the day from 0 to 23 so we can tell if you studied late or early
 fun getHourOfDay(time: Long): Int {
