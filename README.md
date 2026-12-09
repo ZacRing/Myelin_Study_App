@@ -45,4 +45,26 @@ Built with Kotlin and Jetpack Compose for a mobile development module.
 The app is connected to my Firebase project through `app/google-services.json`. To use your own instead:
 
 1. Create a project in the [Firebase console](https://console.firebase.google.com) and add an Android app with the package name `com.example.myelin`.
-2. Download its
+2. Download its `google-services.json` and replace the one in the `app` folder.
+3. Turn on **Authentication → Sign-in method → Email/Password**.
+4. Create a **Firestore** database and publish these rules:
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /users/{userId}/{document=**} {
+         allow read, write: if request.auth != null && request.auth.uid == userId;
+       }
+     }
+   }
+   ```
+
+## Credits
+
+- Quotes from [ZenQuotes](https://zenquotes.io)
+- Celebration sound from [Pixabay](https://pixabay.com)
+- Confetti by the [Konfetti](https://github.com/DanielMartinus/Konfetti) library
+
+## Author
+
+Isaac Ring
