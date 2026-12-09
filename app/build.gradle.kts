@@ -37,8 +37,10 @@ android {
 }
 
 dependencies {
-    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    //34.0.0 because the newest firebase was built with a newer kotlin than this project uses
+    implementation(platform("com.google.firebase:firebase-bom:34.0.0"))
     implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-auth") //logging in and signing up
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     // navigation viewmodel and icons
     implementation("androidx.navigation:navigation-compose:2.10.2")

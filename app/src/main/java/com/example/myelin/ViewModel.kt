@@ -1,9 +1,15 @@
 package com.example.myelin
+import android.util.Patterns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +22,7 @@ import java.util.TimeZone
 //keeps all the data when the screen rotates and is shared by every screen
 class MyelinViewModel : ViewModel() {
 
+    private val userRepository = UserRepository()
     private val repository = SessionRepository()
     private val planRepository = PlanRepository()
     private val badgeRepository = BadgeRepository()
@@ -25,12 +32,133 @@ class MyelinViewModel : ViewModel() {
     //true when the app is in dark mode the theme in main activity reads this
     var darkMode by mutableStateOf(false)
 
+    //logging in main activity shows the login screen when this is false
+    var isLoggedIn by mutableStateOf(userRepository.isLoggedIn()) //firebase remembers if you were logged in last time
+    var userEmail by mutableStateOf(userRepository.getEmail())
+    var authError by mutableStateOf("") //the message shown under the boxes if something goes wrong
+    var authLoading by mutableStateOf(false) //true while waiting for firebase so the button shows a spinner
+
     //navigation same as the dog view model
     var selectedIndex by mutableStateOf(0)
     var selectedPlanId by mutableStateOf(1)
     var activePlanId by mutableStateOf(0) //0 means no plan picked yet
     var activePlanTitle by mutableStateOf("") //the name shown in the top bar
     var activePlanMinutes by mutableStateOf(0) //how long each session is in your plan
+
+    //loads all your own data when you get into the app
+    fun start() {
+        loadQuote()
+        loadTheme()
+        loadActivePlan()
+        loadPlans()
+        loadBadges()
+        loadSessions()
+    }
+
+    //checks the boxes then logs you in with firebase
+    fun logIn(email: String, password: String) {
+        if (email.trim() == "" || password == "") {
+            authError = "Enter your email and password"
+            return
+        }
+        authError = ""
+        authLoading = true
+        viewModelScope.launch {
+            try {
+                userRepository.logIn(email.trim(), password)
+                userEmail = userRepository.getEmail()
+                isLoggedIn = true //main activity swaps to the app
+            } catch (e: Exception) {
+                authError = getAuthErrorMessage(e)
+            }
+            authLoading = false
+        }
+    }
+
+    //checks the boxes then makes a new account with firebase
+    fun signUp(email: String, password: String, confirmPassword: String) {
+        //checks everything before asking firebase so the user gets a clear message
+        if (email.trim() == "" || password == "") {
+            authError = "Enter your email and password"
+            return
+        } else if (!Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()) {
+            authError = "That doesnt look like an email address"
+            return
+        } else if (password.length < 6) {
+            authError = "Your password needs at least 6 characters"
+            return
+        } else if (password != confirmPassword) {
+            authError = "The passwords dont match"
+            return
+        }
+        authError = ""
+        authLoading = true
+        viewModelScope.launch {
+            try {
+                userRepository.signUp(email.trim(), password)
+                userEmail = userRepository.getEmail()
+                isLoggedIn = true //firebase logs you in straight after signing up
+            } catch (e: Exception) {
+                authError = getAuthErrorMessage(e)
+            }
+            authLoading = false
+        }
+    }
+
+    //logs you out and clears your data off the screen so the next person doesnt see it
+    fun logOut() {
+        userRepository.logOut()
+        resetData()
+        isLoggedIn = false //main activity swaps back to the login screen
+    }
+
+    //clears the error when you switch between log in and sign up
+    fun clearAuthError() {
+        authError = ""
+    }
+
+    //turns the error from firebase into a message a person can understand
+    private fun getAuthErrorMessage(e: Exception): String {
+        //weak password has to be checked first because its a type of invalid credentials
+        if (e is FirebaseAuthWeakPasswordException) {
+            return "Your password needs at least 6 characters"
+        } else if (e is FirebaseAuthUserCollisionException) {
+            return "There is already an account with this email"
+        } else if (e is FirebaseAuthInvalidCredentialsException) {
+            return "Wrong email or password"
+        } else if (e is FirebaseAuthInvalidUserException) {
+            return "No account found with this email"
+        } else if (e is FirebaseNetworkException) {
+            return "No internet connection"
+        } else {
+            return "Something went wrong please try again"
+        }
+    }
+
+    //puts everything back to how it is when the app first opens
+    private fun resetData() {
+        pauseTimer()
+        _seconds.value = 0
+        _sessions.value = emptyList()
+        _totalSeconds.value = 0
+        _todaySeconds.value = 0
+        _weekSeconds.value = 0
+        _streak.value = 0
+        _customPlans.value = emptyList()
+        _unlockedBadges.value = emptyList()
+        _newBadges.value = emptyList()
+        _recommendation.value = Recommendation(planList[3], "You are just getting started so build the habit gently")
+        badgesLoaded = false
+        activePlanId = 0
+        activePlanTitle = ""
+        activePlanMinutes = 0
+        pomodoroMode = false
+        focusFinished = false
+        onBreak = false
+        darkMode = false
+        selectedIndex = 0
+        userEmail = ""
+    }
 
     //switches between dark and light mode and saves it to firebase so it stays the same next time
     fun toggleDarkMode() {
