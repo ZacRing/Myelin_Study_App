@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the myelin logo a neuron with the myelin sheath on its axon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- the dendrites -->
+    <path
+        android:pathData="M42,46 L22,24 M22,24 L12,22 M22,24 L20,12 M42,46 L14,50 M14,50 L6,44 M14,50 L8,60 M42,46 L48,16 M48,16 L42,8 M48,16 L58,10 M42,46 L24,76 M24,76 L14,80 M24,76 L26,88 M42,46 L72,30 M72,30 L82,22 M72,30 L84,34"
+        android:strokeColor="#9C7BFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!--the axon-->
+    <path
+        android:pathData="M42,46 L96,100 M96,100 L108,100 M96,100 L96,112 M96,100 L106,110"
+        android:strokeColor="#5FE0D6"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+    <!-- the myelin sheath wrapped round the axon -->
+    <path
+        android:pathData="M56,60 L64,68 M74,78 L82,86"
+        android:strokeColor="#5FE0D6"
+        android:strokeWidth="11"
+        android:strokeLineCap="round" />
+    <!-- the cell body and its nucleus-->
+
+    <path
+        android:pathData="M29,46 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0"
+        android:fillColor="#7C4DFF" />
+    <path
+        android:pathData="M37,46 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0"
+        android:fillColor="#FFC107" />
+    <!-- the gold dots at the end where it passes the signal on -->
+    <path
+        android:pathData="M104.5,100 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 M92.5,112 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 M102.5,110 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"
+        android:fillColor="#FFC107" />
+</vector>
